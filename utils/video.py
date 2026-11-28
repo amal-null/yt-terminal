@@ -1,6 +1,7 @@
 from yt_dlp import YoutubeDL
 
 from yt_dlp import YoutubeDL
+from yt_dlp.utils import DownloadError
 
 # Test URL
 URL = "https://www.youtube.com/watch?v=6uB65PdasQI"
@@ -14,25 +15,42 @@ class VideoDownload():
             self.info = ydl.extract_info(self.url, download=False)
 
     def get_info(self):
-        artist = self.info["artist"] or self.info["creator"] or self.info["uploader"]
-        return {
+        artist = self.info.get("artist") or self.info.get("creator") or self.info.get("uploader") or "Unknown"
+        info = {
             "title": self.info["title"], 
             "uploader": self.info["uploader"], 
             "artist": artist, 
             "duration": self.info["duration"], 
-            "views": self.info["view_count"]
+            "views": self.info["view_count"],
+            "extensions": self.info["ext"]
         }
+        print(info)
         
     def get_resolutions(self):
-        return sorted({f.get("height") for f in self.info["formats"] if f.get("ext") in ("mp4", "webm") and f.get("height")})
+        res= sorted(
+            {f["height"] for f in self.info["formats"]
+            if f.get("height") and f.get("vcodec") not in (None, "none")},
+            reverse=True,
+        )
+        print(res)
 
-    def download_as_video(self, resolution, extension):
+    def download_as_video(self, resolution, extension, directory):
         original_extension = extension
 
         if resolution > 1080:
+            if original_extension == "mp4":
+                fmt = (
+                    f"bestvideo[height={resolution}][ext=mp4]+bestaudio[ext=m4a]"
+                    f"/bestvideo[height={resolution}]+bestaudio"
+                )
+                merge = "mp4/mkv"
+            else:
+                fmt = f"bestvideo[height={resolution}]+bestaudio/best[height={resolution}]"
+                merge = "mkv"
             options = {
-                "format": f"bestvideo[height={resolution}]+bestaudio/best[height={resolution}]",
-                "merge_output_format": "mkv",
+                "format": fmt,
+                "merge_output_format": merge,
+                "paths": {"home": directory},
                 "outtmpl": "%(title)s.%(ext)s",
                 "noplaylist": True,
                 "writethumbnail": True,
@@ -51,6 +69,7 @@ class VideoDownload():
                 ),
                 "merge_output_format": "mp4/mkv",
                 "outtmpl": "%(title)s.%(ext)s",
+                "paths": {"home": directory},
                 "noplaylist": True,
                 "writethumbnail": True,
                 "postprocessors": [
@@ -65,5 +84,21 @@ class VideoDownload():
                     "preferedformat": original_extension,
                 })
 
+        try:
+            with YoutubeDL(options) as ydl:
+                ydl.download([self.url])
+                print("Download done")
+        except DownloadError as e:
+            print("Download failed:", e)
+
+    def download_as_audio(self, bitrate, extension):
+        options = {}
         with YoutubeDL(options) as ydl:
             ydl.download([self.url])
+
+downloader = VideoDownload(URL)
+print("\n\nINFORMATION")
+downloader.get_info()
+print("\n\nRESOLUTIONS")
+downloader.get_resolutions()
+downloader.download_as_video(2160, "mp4", "/Users/ak/Downloads")
