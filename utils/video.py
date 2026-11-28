@@ -34,55 +34,69 @@ class VideoDownload():
         )
         print(res)
 
+    def get_bitrates(self):
+        standard = [48, 64, 96, 128, 160, 192, 256, 320]
+        rates = sorted({
+            min(standard, key=lambda s: abs(s - f["abr"]))
+            for f in self.info["formats"]
+            if f.get("abr") and f.get("vcodec") in (None, "none")
+        })
+        print(rates)
+    
     def download_as_video(self, resolution, extension, directory):
-        original_extension = extension
+        options = {
+            "format": (
+                f"bestvideo[height<={resolution}][ext=mp4]+bestaudio[ext=m4a]"
+                f"/bestvideo[height<={resolution}]+bestaudio"
+                f"/best[height<={resolution}]"
+            ),
+            "merge_output_format": "mp4/mkv" if extension == "mp4" else "mkv",
+            "paths": {"home": directory},
+            "outtmpl": "%(title)s.%(ext)s",
+            "noplaylist": True,
+            "writethumbnail": True,
+            "postprocessors": [
+                {"key": "FFmpegMetadata", "add_chapters": True},
+                {"key": "FFmpegThumbnailsConvertor", "format": "jpg"},
+                {"key": "EmbedThumbnail"},
+            ],
+        }
 
-        if resolution > 1080:
-            if original_extension == "mp4":
-                fmt = (
-                    f"bestvideo[height={resolution}][ext=mp4]+bestaudio[ext=m4a]"
-                    f"/bestvideo[height={resolution}]+bestaudio"
-                )
-                merge = "mp4/mkv"
-            else:
-                fmt = f"bestvideo[height={resolution}]+bestaudio/best[height={resolution}]"
-                merge = "mkv"
-            options = {
-                "format": fmt,
-                "merge_output_format": merge,
-                "paths": {"home": directory},
-                "outtmpl": "%(title)s.%(ext)s",
-                "noplaylist": True,
-                "writethumbnail": True,
-                "postprocessors": [
-                    {"key": "FFmpegMetadata", "add_chapters": True},
-                    {"key": "FFmpegThumbnailsConvertor", "format": "jpg"},
-                    {"key": "EmbedThumbnail"},
-                ],
-            }
-        else:
-            options = {
-                "format": (
-                    f"bestvideo[height<={resolution}][ext=mp4]+bestaudio[ext=m4a]"
-                    f"/bestvideo[height<={resolution}]+bestaudio"
-                    f"/best[height<={resolution}]"
-                ),
-                "merge_output_format": "mp4/mkv",
-                "outtmpl": "%(title)s.%(ext)s",
-                "paths": {"home": directory},
-                "noplaylist": True,
-                "writethumbnail": True,
-                "postprocessors": [
-                    {"key": "FFmpegMetadata", "add_chapters": True},
-                    {"key": "FFmpegThumbnailsConvertor", "format": "jpg"},
-                    {"key": "EmbedThumbnail"},
-                ],
-            }
-            if original_extension in ["mkv", "mov"]:
-                options["postprocessors"].insert(0, {
-                    "key": "FFmpegVideoRemuxer",
-                    "preferedformat": original_extension,
-                })
+        if extension == "mov" and resolution <= 1080:
+            options["postprocessors"].insert(0, {
+                "key": "FFmpegVideoRemuxer",
+                "preferedformat": "mov",
+            })
+
+        try:
+            with YoutubeDL(options) as ydl:
+                ydl.download([self.url])
+            print("Download done")
+        except DownloadError as e:
+            print("Download failed:", e)
+
+    def download_as_audio(self, bitrate, extension, directory):
+        postprocessors = [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": extension,
+                "preferredquality": str(bitrate),
+            },
+            {"key": "FFmpegMetadata"},
+        ]
+
+        options = {
+            "format": f"bestaudio[abr<={bitrate + 10}]/bestaudio",
+            "paths": {"home": directory},
+            "outtmpl": "%(title)s.%(ext)s",
+            "noplaylist": True,
+            "postprocessors": postprocessors,
+        }
+
+        if extension != "wav":
+            options["writethumbnail"] = True
+            postprocessors.append({"key": "FFmpegThumbnailsConvertor", "format": "jpg"})
+            postprocessors.append({"key": "EmbedThumbnail"})
 
         try:
             with YoutubeDL(options) as ydl:
@@ -91,14 +105,13 @@ class VideoDownload():
         except DownloadError as e:
             print("Download failed:", e)
 
-    def download_as_audio(self, bitrate, extension):
-        options = {}
-        with YoutubeDL(options) as ydl:
-            ydl.download([self.url])
-
 downloader = VideoDownload(URL)
 print("\n\nINFORMATION")
 downloader.get_info()
 print("\n\nRESOLUTIONS")
 downloader.get_resolutions()
-downloader.download_as_video(2160, "mp4", "/Users/ak/Downloads")
+print("\n\nBITRATES")
+downloader.get_bitrates()
+
+# downloader.download_as_audio(128, "mp3", "/Users/ak/Downloads")
+# downloader.download_as_video(2160, "mp4", "/Users/ak/Downloads")
