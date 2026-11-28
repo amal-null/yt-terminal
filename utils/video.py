@@ -1,50 +1,61 @@
 from yt_dlp import YoutubeDL
-
-from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
-# Test URL
-URL = "https://www.youtube.com/watch?v=6uB65PdasQI"
+# Formats that we support
+VIDEO_FORMATS: tuple = ("mp4", "mkv", "mov")
+AUDIO_FORMATS: tuple = ("mp3", "m4a", "wav")
 
-# Class for handling meta tags, video downloading and audio downloading
-class VideoDownload():
-    def __init__(self, url):
-        self.url = url
-        with YoutubeDL({"quiet": True}) as ydl:
 
-            self.info = ydl.extract_info(self.url, download=False)
+# Class for error handling
+class VideoDownloadError(Exception):
+    pass
 
-    def get_info(self):
-        artist = self.info.get("artist") or self.info.get("creator") or self.info.get("uploader") or "Unknown"
-        info = {
-            "title": self.info["title"], 
-            "uploader": self.info["uploader"], 
-            "artist": artist, 
-            "duration": self.info["duration"], 
-            "views": self.info["view_count"],
-            "extensions": self.info["ext"]
+# Class for getting video information, video downloading and audio downloading
+class VideoDownload:
+    # constructor
+    def __init__(self, url: str) -> None:
+        self.url: str = url
+        try:
+            with YoutubeDL({"quiet": True}) as ydl:
+                # self.info is needed to get information regarding the video
+                self.info = ydl.extract_info(self.url, download=False) or {}
+        except DownloadError as e:
+            raise VideoDownloadError(f"Could not fetch video info: {e}") from e
+
+    # Gets all the information from the video
+    def get_info(self) -> dict:
+        artist: str = self.info.get("artist") or self.info.get("creator") or self.info.get("uploader") or "Unknown"
+        return {
+            "title": self.info.get("title", "Unknown"),
+            "uploader": self.info.get("uploader", "Unknown"),
+            "artist": artist,
+            "duration": self.info.get("duration", 0),
+            "views": self.info.get("view_count", 0),
         }
-        print(info)
-        
-    def get_resolutions(self):
-        res= sorted(
-            {f["height"] for f in self.info["formats"]
+
+    # Gets the resolutions of the video that are available
+    def get_resolutions(self) -> list:
+        return sorted(
+            {f["height"] for f in self.info.get("formats") or []
             if f.get("height") and f.get("vcodec") not in (None, "none")},
             reverse=True,
         )
-        print(res)
-
-    def get_bitrates(self):
-        standard = [48, 64, 96, 128, 160, 192, 256, 320]
-        rates = sorted({
-            min(standard, key=lambda s: abs(s - f["abr"]))
-            for f in self.info["formats"]
+    
+    # Gets the bitrates of the audio streams that are available
+    def get_bitrates(self) -> list:
+        standard: list = [48, 64, 96, 128, 160, 192, 256, 320]
+        return sorted({
+            min(standard, key=lambda s: abs(s - (f.get("abr") or 0)))
+            for f in self.info.get("formats") or []
             if f.get("abr") and f.get("vcodec") in (None, "none")
         })
-        print(rates)
-    
-    def download_as_video(self, resolution, extension, directory):
-        options = {
+
+    # Function to download video in desired resolution and extension and save it in a specified path
+    def download_as_video(self, resolution: int, extension: str, directory: str) -> str:
+        if extension not in VIDEO_FORMATS:
+            raise ValueError(f"Unsupported video format: {extension}")
+        
+        options: dict = {
             "format": (
                 f"bestvideo[height<={resolution}][ext=mp4]+bestaudio[ext=m4a]"
                 f"/bestvideo[height<={resolution}]+bestaudio"
@@ -69,14 +80,18 @@ class VideoDownload():
             })
 
         try:
-            with YoutubeDL(options) as ydl:
+            with YoutubeDL(options) as ydl: # type: ignore
                 ydl.download([self.url])
-            print("Download done")
+            return "Download Completed"
         except DownloadError as e:
-            print("Download failed:", e)
+            raise VideoDownloadError(f"Download failed: {e}") from e
 
-    def download_as_audio(self, bitrate, extension, directory):
-        postprocessors = [
+    # Function to download audio in desired bitrate and extension and save it in a specified path
+    def download_as_audio(self, bitrate: int, extension: str, directory: str) -> str: 
+        if extension not in AUDIO_FORMATS:
+            raise ValueError(f"Unsupported audio format: {extension}")
+        
+        postprocessors: list = [
             {
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": extension,
@@ -85,7 +100,7 @@ class VideoDownload():
             {"key": "FFmpegMetadata"},
         ]
 
-        options = {
+        options: dict = {
             "format": f"bestaudio[abr<={bitrate + 10}]/bestaudio",
             "paths": {"home": directory},
             "outtmpl": "%(title)s.%(ext)s",
@@ -99,19 +114,16 @@ class VideoDownload():
             postprocessors.append({"key": "EmbedThumbnail"})
 
         try:
-            with YoutubeDL(options) as ydl:
+            with YoutubeDL(options) as ydl: # type: ignore
                 ydl.download([self.url])
-                print("Download done")
+            return "Download Completed"
         except DownloadError as e:
-            print("Download failed:", e)
+           raise VideoDownloadError(f"Download failed: {e}") from e
 
-downloader = VideoDownload(URL)
-print("\n\nINFORMATION")
-downloader.get_info()
-print("\n\nRESOLUTIONS")
-downloader.get_resolutions()
-print("\n\nBITRATES")
-downloader.get_bitrates()
-
-# downloader.download_as_audio(128, "mp3", "/Users/ak/Downloads")
-# downloader.download_as_video(2160, "mp4", "/Users/ak/Downloads")
+# For testing and debugging
+if __name__ == "__main__": 
+    # Test URL
+    URL: str = "https://www.youtube.com/watch?v=6uB65PdasQI"
+    downloader: VideoDownload = VideoDownload(URL)
+    downloader.download_as_video(1080, "mp4", "/Users/ak/Downloads")
+    downloader.download_as_audio(128, "mp3", "/Users/ak/Downloads")
