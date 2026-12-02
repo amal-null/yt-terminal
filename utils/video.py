@@ -1,3 +1,4 @@
+from typing import Callable
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
@@ -9,6 +10,21 @@ AUDIO_FORMATS: tuple = ("mp3", "m4a", "wav")
 # Class for error handling
 class VideoDownloadError(Exception):
     pass
+class _SilentLogger:
+    def debug(self, msg): pass
+    def info(self, msg): pass
+    def warning(self, msg): pass
+    def error(self, msg): pass
+
+
+# Adds the progress hook to the yt-dlp options and turns off its console output
+def attach_hook(options: dict, hook: Callable | None) -> None:
+    if hook:
+        options["logger"] = _SilentLogger()
+        options["noprogress"] = True
+        options["progress_hooks"] = [hook]
+        options["postprocessor_hooks"] = [hook]
+
 
 # Class for getting video information, video downloading and audio downloading
 class VideoDownload:
@@ -16,7 +32,7 @@ class VideoDownload:
     def __init__(self, url: str) -> None:
         self.url: str = url
         try:
-            with YoutubeDL({"quiet": True}) as ydl:
+            with YoutubeDL({"quiet": True, "logger": _SilentLogger()}) as ydl: # type: ignore
                 # self.info is needed to get information regarding the video
                 self.info = ydl.extract_info(self.url, download=False) or {}
         except DownloadError as e:
@@ -40,7 +56,7 @@ class VideoDownload:
             if f.get("height") and f.get("vcodec") not in (None, "none")},
             reverse=True,
         )
-    
+
     # Gets the bitrates of the audio streams that are available
     def get_bitrates(self) -> list:
         standard: list = [48, 64, 96, 128, 160, 192, 256, 320]
@@ -51,10 +67,10 @@ class VideoDownload:
         })
 
     # Function to download video in desired resolution and extension and save it in a specified path
-    def download_as_video(self, resolution: int, extension: str, directory: str) -> str:
+    def download_as_video(self, resolution: int, extension: str, directory: str, progress_hook: Callable | None = None) -> str:
         if extension not in VIDEO_FORMATS:
             raise ValueError(f"Unsupported video format: {extension}")
-        
+
         options: dict = {
             "format": (
                 f"bestvideo[height<={resolution}][ext=mp4]+bestaudio[ext=m4a]"
@@ -79,6 +95,8 @@ class VideoDownload:
                 "preferedformat": "mov",
             })
 
+        attach_hook(options, progress_hook)
+
         try:
             with YoutubeDL(options) as ydl: # type: ignore
                 ydl.download([self.url])
@@ -87,10 +105,10 @@ class VideoDownload:
             raise VideoDownloadError(f"Download failed: {e}") from e
 
     # Function to download audio in desired bitrate and extension and save it in a specified path
-    def download_as_audio(self, bitrate: int, extension: str, directory: str) -> str: 
+    def download_as_audio(self, bitrate: int, extension: str, directory: str, progress_hook: Callable | None = None) -> str:
         if extension not in AUDIO_FORMATS:
             raise ValueError(f"Unsupported audio format: {extension}")
-        
+
         postprocessors: list = [
             {
                 "key": "FFmpegExtractAudio",
@@ -113,6 +131,8 @@ class VideoDownload:
             postprocessors.append({"key": "FFmpegThumbnailsConvertor", "format": "jpg"})
             postprocessors.append({"key": "EmbedThumbnail"})
 
+        attach_hook(options, progress_hook)
+
         try:
             with YoutubeDL(options) as ydl: # type: ignore
                 ydl.download([self.url])
@@ -121,7 +141,7 @@ class VideoDownload:
            raise VideoDownloadError(f"Download failed: {e}") from e
 
 # For testing and debugging
-if __name__ == "__main__": 
+if __name__ == "__main__":
     # Test URL
     URL: str = "https://www.youtube.com/watch?v=6uB65PdasQI"
     downloader: VideoDownload = VideoDownload(URL)
