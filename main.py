@@ -1,24 +1,44 @@
-from blessed import Terminal
+import curses
+from curses import wrapper
+from curses.textpad import Textbox, rectangle
 
-term = Terminal()
+def validate(ch):
+    if ch in (10, 13):
+        return 7
+    return ch
 
-if term.width < 80 or term.height < 30:
-    print(term.move_y(2) + term.center(term.bold("The terminal size should be atleast 30x80"))) # type: ignore
-    exit()
 
+def main(stdscr):
+    h, w = stdscr.getmaxyx()
+    curses.init_pair(1, curses.COLOR_CYAN, curses.COLOR_BLACK)
+    curses.init_pair(2, curses.COLOR_GREEN, curses.COLOR_BLACK)
+    stdscr.clear()
+    footer_text = "(i) to enter text box | (ctr+g or enter) to exit textbox | (d) to change directory | (h) for help | (q) to exit"
+    stdscr.addstr(1, (w - len("yt-terminal")) // 2, "yt-terminal", curses.color_pair(1) | curses.A_BOLD | curses.A_ITALIC)
+    stdscr.addstr(h-1, (w - len(footer_text)) // 2, footer_text, curses.color_pair(1) | curses.A_BOLD | curses.A_ITALIC) 
+    box_w = 68
+    left = (w - (box_w + 2)) // 2
 
-bg = term.on_color_hex("#2e3440")
-fg = term.color_hex("#d8dee9")
-header =  term.reverse + fg + bg + term.bold + term.center("yt-terminal") + term.normal
-footer = term.reverse + fg + bg + term.bold + term.center("(q) to quit | (v) to download video | (p) to download playlist | (h) for help") + term.normal
-
-with term.fullscreen(), term.cbreak(), term.hidden_cursor():
-    print(term.home + bg + term.clear,  end="", flush=True)
-    print(term.move_y(0) + header, end="", flush=True) # type: ignore
-    print(term.move_y(term.height - 2) + footer, end="", flush=True) # type: ignore
+    rectangle(stdscr, 4, left, 7, left + box_w + 1)
+    stdscr.refresh()
+    usr_input_win = curses.newwin(2, box_w, 5, left + 1)
+    usr_textbox = Textbox(usr_input_win)
+    url = ""
+    stdscr.nodelay(True)
     while True:
-        key = term.inkey()
+        try:
+            key = stdscr.getkey()
+        except:
+            key = None
         if key == 'q':
             break
+        elif key == 'i':
+            usr_textbox.edit(validate)
+            url = usr_textbox.gather().strip().replace("\n", "")
+            stdscr.refresh()
+        elif key == 'd':
+            pass
+        curses.napms(20)
 
 
+wrapper(main)
